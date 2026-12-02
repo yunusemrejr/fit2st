@@ -1,0 +1,25 @@
+[package]
+name = "fit2st"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+authors = ["Yunus Emre Vurgun", "Fable 5.2"]
+description = "Learn a small model from past measurements and write it as IEC 61131-3 Structured Text and C99 that any PLC can run"
+repository = "https://github.com/yunusemrejr/fit2st"
+
+[dependencies]
+plantbench = { git = "https://github.com/yunusemrejr/plantbench", tag = "v0.1.2" }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

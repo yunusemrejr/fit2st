@@ -1,0 +1,127 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+env:
+  TOOL: fit2st
+jobs:
+  linux:
+    name: linux ${{ matrix.name }} (static, any distro)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x64, target: x86_64-unknown-linux-musl }
+          - { name: arm64, target: aarch64-unknown-linux-musl }
+          - { name: armv7, target: armv7-unknown-linux-musleabihf }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install zig and cargo-zigbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet ziglang==0.16.0 cargo-zigbuild
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+      - run: cargo zigbuild --locked --release --target ${{ matrix.target }}
+      - name: Check the binary is fully static
+        run: |
+          bin="target/${{ matrix.target }}/release/$TOOL"
+          file "$bin"
+          file "$bin" | grep -q "statically linked"
+      - name: Run it (x64 only)
+        if: matrix.name == 'x64'
+        run: target/${{ matrix.target }}/release/$TOOL --version
+      - name: Package
+        run: |
+          mkdir dist
+          cp "target/${{ matrix.target }}/release/$TOOL" LICENSE README.md dist/
+          tar -C dist -czf "$TOOL-linux-${{ matrix.name }}.tar.gz" .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.name }}
+          path: ${{ env.TOOL }}-linux-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+  macos:
+    name: macos ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: arm64, os: macos-15 }
+          - { name: x64, os: macos-15-intel }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --release
+      - run: target/release/$TOOL --version
+      - name: Package
+        run: |
+          mkdir dist
+          cp "target/release/$TOOL" LICENSE README.md dist/
+          tar -C dist -czf "$TOOL-macos-${{ matrix.name }}.tar.gz" .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.name }}
+          path: ${{ env.TOOL }}-macos-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+  windows:
+    name: windows ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x64, os: windows-2025 }
+          - { name: arm64, os: windows-11-arm }
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --release
+      - name: Run and package
+        shell: pwsh
+        run: |
+          & "target/release/$env:TOOL.exe" --version
+          Copy-Item "target/release/$env:TOOL.exe" "$env:TOOL-windows-${{ matrix.name }}.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.name }}
+          path: ${{ env.TOOL }}-windows-${{ matrix.name }}.exe
+          if-no-files-found: error
+  publish:
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd out
+          ls -la
+          test "$(ls | wc -l)" -eq 7
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: out/*
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --title "$TOOL $GITHUB_REF_NAME" \
+            --notes-file .github/release-notes.md
