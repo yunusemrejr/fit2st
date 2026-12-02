@@ -1,3 +1,4 @@
 target/
 *-demo.csv
 *-demo.*.html
+!tests/data/*-demo.csv
