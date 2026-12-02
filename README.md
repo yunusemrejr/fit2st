@@ -2,6 +2,8 @@
 
 fit2st learns a formula from a table of past measurements and writes it out as code that an ordinary machine controller can run.
 
+In technical terms: it trains a small regression or classification model (a soft sensor) from a CSV and exports it as IEC 61131-3 Structured Text for a PLC, plus C.
+
 Generated code must be reviewed and tested by a qualified engineer before it controls anything. It is not for safety functions. A model is only valid inside the range of the data it learned from, and every block fit2st writes has an `InRange` output that says when an input is outside that range.
 
 ## The problem, explained simply
